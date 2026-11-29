@@ -19,9 +19,25 @@ public class TarotService
     public async Task<string> InterpretAsync(TarotInterpretRequest request)
     {
         var prompt = BuildPrompt(request);
+        var theme = GetLunarTheme(request.DrawnAtUtc ?? DateTimeOffset.UtcNow);
+        return await CallOpenAI(prompt, theme);
+    }
 
-        // TEMP: return prompt for testing before hooking up OpenAI
-        return await CallOpenAI(prompt);
+    private static string GetLunarTheme(DateTimeOffset drawnAt)
+    {
+        // Mean lunar cycle anchored to the new moon of 2000-01-06 at 18:14 UTC.
+        var referenceNewMoon = new DateTimeOffset(2000, 1, 6, 18, 14, 0, TimeSpan.Zero);
+        const double synodicMonthDays = 29.530588;
+        var cycles = (drawnAt - referenceNewMoon).TotalDays / synodicMonthDays;
+        var phase = cycles - Math.Floor(cycles);
+
+        return phase switch
+        {
+            < 0.125 or >= 0.875 => "a small beginning or an intention taking shape",
+            < 0.375 => "building momentum through a concrete next step",
+            < 0.625 => "seeing clearly what has come into view",
+            _ => "making room by loosening a hold on something"
+        };
     }
 
     private string BuildPrompt(TarotInterpretRequest request)
@@ -131,18 +147,27 @@ public class TarotService
             ";
     }
     
-    private async Task<string> CallOpenAI(string prompt)
+    private async Task<string> CallOpenAI(string prompt, string theme)
     {
         var apiKey = _configuration["OpenAI:ApiKey"];
 
         if (string.IsNullOrEmpty(apiKey))
             throw new Exception("OPENAI_API_KEY is missing");
 
+        var themeInstruction = $"""
+            Base the interpretation on the user's question and the cards. If several readings fit equally well,
+            you may give a slight preference to this symbolic theme: {theme}.
+            Use it only where it fits naturally. Treat it as a creative preference, not as evidence or a prediction.
+            Keep the reasoning about theme selection out of the reading. If asked about it, explain that the app
+            uses an approximate lunar phase as an optional symbolic influence on the writing.
+            """;
+
         var requestBody = new
         {
             model = "gpt-4o-mini",
             messages = new[]
             {
+                new { role = "system", content = themeInstruction },
                 new { role = "user", content = prompt }
             }
         };

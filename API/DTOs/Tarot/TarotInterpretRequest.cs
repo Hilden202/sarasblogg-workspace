@@ -10,4 +10,5 @@ public class TarotInterpretRequest
     public List<string> Cards { get; set; } = new();
     public string Language { get; set; } = "en";
     public string? Mode { get; set; } = "soft";
+    public DateTimeOffset? DrawnAtUtc { get; set; }
 }
